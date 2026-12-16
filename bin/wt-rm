@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/wt-common.sh
+. "$SCRIPT_DIR/../lib/wt-common.sh"
+
+usage() {
+  cat <<'EOF'
+usage: wt-rm [-f] [-k] NAME
+
+Remove .worktrees/NAME. The branch wt/NAME is deleted only when it is merged.
+  -f  force worktree removal
+  -k  keep the branch after removal
+EOF
+}
+
+force=
+keep=
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    -f|--force)
+      force=1
+      shift
+      ;;
+    -k|--keep-branch)
+      keep=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      wt_die "unknown option: $1"
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+[ "$#" -eq 1 ] || { usage >&2; exit 2; }
+name=$1
+wt_validate_name "$name" || wt_die 'invalid worktree name'
+
+repo=$(wt_repo_root)
+root=$(wt_worktree_root "$repo")
+path=$(wt_path_for "$root" "$name")
+branch=$(wt_branch_for "$name")
+
+wt_worktree_exists "$path" || wt_die "worktree not registered: $path"
+
+if [ -n "$force" ]; then
+  git -C "$repo" worktree remove --force "$path"
+else
+  git -C "$repo" worktree remove "$path"
+fi
+
+if [ -z "$keep" ] && wt_branch_exists "$branch"; then
+  if git -C "$repo" branch -d "$branch" >/dev/null 2>&1; then
+    wt_note "removed branch $branch"
+  else
+    wt_note "kept unmerged branch $branch"
+  fi
+fi
+
+wt_note "removed worktree $path"
